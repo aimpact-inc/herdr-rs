@@ -165,19 +165,33 @@ impl Surface {
                 }),
             })
         }));
-        // NSH reports the selected text to the outermost selectable view.
-        // It also reports layout changes, which must never overwrite the clipboard.
         let area = view().flex_1().min_h(px(0.0));
         let area = if self.copy_on_select {
+            // NSH reports selection to the outermost selectable view. On a pressable
+            // terminal, a double-click selects on mouse down without a drag cycle.
             let dragging = std::cell::Cell::new(false);
-            area.selectable(true).on_text_selection_change(
-                move |event: &nsh_core::element::TextSelectionEvent| {
-                    if dragging.replace(event.dragging) && !event.dragging && !event.text.is_empty()
-                    {
+            let selected = std::cell::Cell::new(false);
+            let pending = Rc::new(std::cell::Cell::new(None));
+            let word = pending.clone();
+            area.selectable(true)
+                .on_text_selection_change(move |event: &TextSelectionEvent| {
+                    let was_dragging = dragging.replace(event.dragging);
+                    let was_selected = selected.replace(!event.text.is_empty());
+                    if event.dragging || event.text.is_empty() {
+                        word.take();
+                    } else if was_dragging {
                         drop(set_clipboard_text(event.text.clone()));
+                    } else if !was_selected {
+                        word.set(Some(event.text.clone()));
                     }
-                },
-            )
+                })
+                .on_mouse_up(move |event: &MouseEvent| {
+                    if event.button == Some(MouseButton::Left)
+                        && let Some(text) = pending.take()
+                    {
+                        drop(set_clipboard_text(text));
+                    }
+                })
         } else {
             area
         };

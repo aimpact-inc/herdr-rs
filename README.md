@@ -41,8 +41,8 @@ environment. The protocol baseline is [generation 1, hc 0.1.23](https://github.c
 
 ## Copy on selection
 
-Both interactive and read-only terminals copy a nonempty mouse drag selection
-on release. The application needs the NSH clipboard capability. NSH supplies
+Both interactive and read-only terminals copy a nonempty mouse selection
+on release, including a double-clicked word. The application needs the NSH clipboard capability. NSH supplies
 the same plain text as manual copy, including whitespace and line breaks.
 The component does not read the system clipboard. To keep manual copy only,
 construct the surface with `Surface::new(observe).copy_on_select(false)`.
