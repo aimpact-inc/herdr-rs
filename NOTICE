@@ -1,0 +1,19 @@
+herdr-rs
+Copyright 2026–2027 AncientTwo and aimpact-inc contributors
+
+The rights holder authorized independent Apache-2.0 publication of the
+Boki terminal client and component and the corresponding Repo Harness
+Phase 0 adaptations on 2027-01-01. This grant applies to the extracted
+terminal code. It does not change either source project's license.
+
+Boki 1b83980911da52fc1cf757d1ed88db3f091dc857
+https://github.com/aimpact-inc/boki
+src/code/hc.rs, src/ui/terminal.rs, src/desktop/code.rs (terminal ingestion)
+
+Repo Harness a2c2136f7e2802086064e44d4b55c373a4a4519c
+https://github.com/aimpact-inc/repo-harness
+desktop/ext/repo-harness-native/src/proof/mod.rs
+desktop/ext/repo-harness-native/src/proof/wire.rs
+
+The upstream herdr-core project is independent. This repository contains
+client code and does not distribute a core executable.
