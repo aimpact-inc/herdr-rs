@@ -107,6 +107,7 @@ pub struct Surface {
     grid: Rc<std::cell::Cell<Option<TerminalSize>>>,
     applied: Signal<Option<TerminalSize>>,
     observe: bool,
+    copy_on_select: bool,
 }
 impl Surface {
     pub fn new(observe: bool) -> Self {
@@ -114,8 +115,15 @@ impl Surface {
             grid: Rc::new(std::cell::Cell::new(None)),
             applied: signal(None),
             observe,
+            copy_on_select: true,
         }
     }
+    /// Copy the final mouse selection on release. Enabled by default in both modes.
+    pub fn copy_on_select(mut self, enabled: bool) -> Self {
+        self.copy_on_select = enabled;
+        self
+    }
+
     pub fn applied(&self) -> Option<TerminalSize> {
         self.applied.get()
     }
@@ -157,23 +165,41 @@ impl Surface {
                 }),
             })
         }));
-        terminal()
-            .component_ref(screen)
-            .test_id("terminal")
-            .accessibility_label(move || Some(label()))
-            .palette(palette)
-            .read_only(observe)
-            .on_data(move |typed: &SharedString| {
-                if !observe {
-                    send(Input::Typed(typed.as_bytes().to_vec()))
-                }
-            })
-            .on_resize(move |event: &TerminalEvent| {
-                if let TerminalEvent::Resize(c, r) = event {
-                    layout(*c as u16, *r as u16)
-                }
-            })
-            .flex_1()
+        // NSH reports the selected text to the outermost selectable view.
+        // It also reports layout changes, which must never overwrite the clipboard.
+        let area = view().flex_1().min_h(px(0.0));
+        let area = if self.copy_on_select {
+            let dragging = std::cell::Cell::new(false);
+            area.selectable(true).on_text_selection_change(
+                move |event: &nsh_core::element::TextSelectionEvent| {
+                    if dragging.replace(event.dragging) && !event.dragging && !event.text.is_empty()
+                    {
+                        drop(set_clipboard_text(event.text.clone()));
+                    }
+                },
+            )
+        } else {
+            area
+        };
+        area.child(
+            terminal()
+                .component_ref(screen)
+                .test_id("terminal")
+                .accessibility_label(move || Some(label()))
+                .palette(palette)
+                .read_only(observe)
+                .on_data(move |typed: &SharedString| {
+                    if !observe {
+                        send(Input::Typed(typed.as_bytes().to_vec()))
+                    }
+                })
+                .on_resize(move |event: &TerminalEvent| {
+                    if let TerminalEvent::Resize(c, r) = event {
+                        layout(*c as u16, *r as u16)
+                    }
+                })
+                .flex_1(),
+        )
     }
 }
 
