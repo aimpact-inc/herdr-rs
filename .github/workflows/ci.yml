@@ -1,0 +1,17 @@
+name: Rust
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - run: cargo +stable fmt --all --check
+      - run: cargo +stable test --locked -p herdr-client
+      - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
