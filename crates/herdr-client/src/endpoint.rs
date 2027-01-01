@@ -4,15 +4,18 @@ use std::{
     env, io,
     path::{Path, PathBuf},
 };
-fn path(name: &str) -> Option<PathBuf> {
-    env::var_os(name)
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-}
 /// Resolve the endpoint without creating directories or starting a service.
 /// Pass an explicit socket to the client instead for isolated hosts and tests.
 pub fn discover() -> io::Result<PathBuf> {
-    let raw = env::var("HC_SESSION").unwrap_or_default();
+    discover_with(|name| env::var_os(name))
+}
+/// Use the application's settled login environment, without changing the process.
+pub fn discover_with(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> io::Result<PathBuf> {
+    let path = |name: &str| get(name).filter(|s| !s.is_empty()).map(PathBuf::from);
+    let raw = get("HC_SESSION")
+        .unwrap_or_default()
+        .into_string()
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     let session = match raw.trim() {
         "" => "default",
         name => name,
@@ -30,7 +33,9 @@ pub fn discover() -> io::Result<PathBuf> {
     if let Some(p) = path("HC_SOCKET") {
         return Ok(p);
     }
-    let home = env::home_dir().ok_or(io::ErrorKind::NotFound)?;
+    let home = path(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .or_else(env::home_dir)
+        .ok_or(io::ErrorKind::NotFound)?;
     #[cfg(windows)]
     let config = path("APPDATA").unwrap_or_else(|| home.join("AppData/Roaming"));
     #[cfg(unix)]
@@ -43,8 +48,9 @@ pub fn discover() -> io::Result<PathBuf> {
     }
     #[cfg(windows)]
     {
-        let user: String = env::var("USERNAME")
+        let user: String = get("USERNAME")
             .unwrap_or_default()
+            .to_string_lossy()
             .chars()
             .filter(char::is_ascii_alphanumeric)
             .collect();

@@ -189,6 +189,20 @@ async fn within<T>(work: impl Future<Output = Result<T, Fault>>) -> Result<T, Fa
         .unwrap_or(Err(Fault::Down))
 }
 
+/// Observe the answering core and the named local terminal on the same connection.
+/// The caller chooses a minimal metadata projection. No process is launched.
+pub async fn inspect<T: DeserializeOwned>(
+    socket: &Path,
+    address: &str,
+) -> Result<(String, T), Fault> {
+    let c = within(Connection::open(socket, false)).await?;
+    let core = c.core_id.clone();
+    let terminal = CoreCall(c)
+        .send("terminal.get", &json!({"terminal":address}))
+        .await?;
+    Ok((core, terminal))
+}
+
 /// Connect and check identity before marking a launch as possibly sent.
 pub struct CoreCall(Connection);
 
