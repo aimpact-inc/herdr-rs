@@ -13,8 +13,33 @@ use nsh_core::prelude::*;
 struct Emulator {
     grid: Rc<std::cell::Cell<Option<TerminalSize>>>,
     applied: Signal<Option<TerminalSize>>,
+    local_rows: u16,
+    visible: std::cell::Cell<Option<u16>>,
     inner: VtEmulator,
     answer: Rc<dyn Fn(Vec<u8>)>,
+}
+
+// NSH bottom-aligns the list. Remove only unused screen rows from its projection.
+// Keep the complete grid for VT addressing, subsequent paints and scrollback.
+fn displayed_rows(vt: &VtEmulator, rows: u16, local: u16) -> u16 {
+    let floor = local
+        .max(vt.cursor_position().row.saturating_add(1))
+        .min(rows);
+    let first = vt.line_count() - usize::from(rows);
+    (floor..rows)
+        .rev()
+        .find(|i| !vt.line(first + usize::from(*i)).runs.is_empty())
+        .map_or(floor, |i| i + 1)
+}
+impl Emulator {
+    fn visible_rows(&self, rows: u16) -> u16 {
+        if let Some(n) = self.visible.get() {
+            return n;
+        }
+        let n = displayed_rows(&self.inner, rows, self.local_rows);
+        self.visible.set(Some(n));
+        n
+    }
 }
 
 impl TerminalEmulator for Emulator {
@@ -27,20 +52,29 @@ impl TerminalEmulator for Emulator {
             self.applied.set(Some(size));
         }
         self.inner.feed(bytes);
+        self.visible.set(None);
     }
     fn resize(&mut self, size: TerminalSize) {
+        self.local_rows = size.rows;
+        self.visible.set(None);
         if self.grid.get().is_none() {
             self.inner.resize(size);
         }
     }
     fn line_count(&self) -> usize {
-        self.inner.line_count()
+        let count = self.inner.line_count();
+        let Some(grid) = self.applied.get_untracked() else {
+            return count;
+        };
+        count - usize::from(grid.rows - self.visible_rows(grid.rows))
     }
     fn line(&self, index: usize) -> TerminalLine {
         self.inner.line(index)
     }
     fn screen_size(&self) -> Option<TerminalSize> {
-        self.applied.get_untracked()
+        self.applied
+            .get_untracked()
+            .map(|s| TerminalSize::new(s.cols, self.visible_rows(s.rows)))
     }
     fn cursor(&self) -> Option<TerminalCursor> {
         self.inner.cursor()
@@ -111,6 +145,8 @@ impl Surface {
         provide_context(TerminalEmulatorFactory::new(move |size, scrollback| {
             let reply = reply.clone();
             Box::new(Emulator {
+                local_rows: size.rows,
+                visible: std::cell::Cell::new(None),
                 inner: VtEmulator::new(size, scrollback),
                 grid: grid.clone(),
                 applied,
@@ -139,4 +175,15 @@ impl Surface {
             })
             .flex_1()
     }
+}
+
+#[test]
+fn parked_grid_keeps_the_prompt_and_later_addressed_rows() {
+    let mut vt = VtEmulator::new(TerminalSize::new(200, 120), 100);
+    vt.feed("中文 prompt".as_bytes());
+    assert_eq!(displayed_rows(&vt, 120, 24), 24);
+    vt.feed(b"\x1b[120;1Hbottom\x1b[1;1H");
+    assert_eq!(displayed_rows(&vt, 120, 24), 120);
+    vt.feed(b"\x1b[2J\x1b[54;1H");
+    assert_eq!(displayed_rows(&vt, 120, 24), 54);
 }
