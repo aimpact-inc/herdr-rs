@@ -107,6 +107,7 @@ pub struct Surface {
     grid: Rc<std::cell::Cell<Option<TerminalSize>>>,
     applied: Signal<Option<TerminalSize>>,
     observe: bool,
+    copy_on_select: bool,
 }
 impl Surface {
     pub fn new(observe: bool) -> Self {
@@ -114,8 +115,15 @@ impl Surface {
             grid: Rc::new(std::cell::Cell::new(None)),
             applied: signal(None),
             observe,
+            copy_on_select: true,
         }
     }
+    /// Copy the final mouse selection on release. Enabled by default in both modes.
+    pub fn copy_on_select(mut self, enabled: bool) -> Self {
+        self.copy_on_select = enabled;
+        self
+    }
+
     pub fn applied(&self) -> Option<TerminalSize> {
         self.applied.get()
     }
@@ -157,23 +165,55 @@ impl Surface {
                 }),
             })
         }));
-        terminal()
-            .component_ref(screen)
-            .test_id("terminal")
-            .accessibility_label(move || Some(label()))
-            .palette(palette)
-            .read_only(observe)
-            .on_data(move |typed: &SharedString| {
-                if !observe {
-                    send(Input::Typed(typed.as_bytes().to_vec()))
-                }
-            })
-            .on_resize(move |event: &TerminalEvent| {
-                if let TerminalEvent::Resize(c, r) = event {
-                    layout(*c as u16, *r as u16)
-                }
-            })
-            .flex_1()
+        let area = view().flex_1().min_h(px(0.0));
+        let area = if self.copy_on_select {
+            // NSH reports selection to the outermost selectable view. On a pressable
+            // terminal, a double-click selects on mouse down without a drag cycle.
+            let dragging = std::cell::Cell::new(false);
+            let selected = std::cell::Cell::new(false);
+            let pending = Rc::new(std::cell::Cell::new(None));
+            let word = pending.clone();
+            area.selectable(true)
+                .on_text_selection_change(move |event: &TextSelectionEvent| {
+                    let was_dragging = dragging.replace(event.dragging);
+                    let was_selected = selected.replace(!event.text.is_empty());
+                    if event.dragging || event.text.is_empty() {
+                        word.take();
+                    } else if was_dragging {
+                        drop(set_clipboard_text(event.text.clone()));
+                    } else if !was_selected {
+                        word.set(Some(event.text.clone()));
+                    }
+                })
+                .on_mouse_up(move |event: &MouseEvent| {
+                    if event.button == Some(MouseButton::Left)
+                        && let Some(text) = pending.take()
+                    {
+                        drop(set_clipboard_text(text));
+                    }
+                })
+        } else {
+            area
+        };
+        area.child(
+            terminal()
+                .component_ref(screen)
+                .test_id("terminal")
+                .accessibility_label(move || Some(label()))
+                .palette(palette)
+                .read_only(observe)
+                .on_data(move |typed: &SharedString| {
+                    if !observe {
+                        send(Input::Typed(typed.as_bytes().to_vec()))
+                    }
+                })
+                .on_resize(move |event: &TerminalEvent| {
+                    if let TerminalEvent::Resize(c, r) = event {
+                        layout(*c as u16, *r as u16)
+                    }
+                })
+                .flex_1(),
+        )
     }
 }
 

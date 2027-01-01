@@ -10,3 +10,7 @@ publish.workspace = true
 herdr-client = { path = "../herdr-client" }
 nsh-core = "0.12.0"
 nsh-base = { version = "0.12.0", default-features = false, features = ["term"] }
+
+[dev-dependencies]
+nsh-engine = { version = "0.12.0", default-features = false }
+nsh-testing = { version = "0.12.0", default-features = false }
