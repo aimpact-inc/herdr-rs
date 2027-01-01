@@ -137,6 +137,8 @@ impl Surface {
             Output::Bytes(batch) => batch.consume(|bytes| api.write_bytes(bytes)),
         }
     }
+    /// The selectable root. Hosts can add pane actions with `View::context_menu`
+    /// without wrapping it in another selection owner.
     pub fn view(
         &self,
         screen: &ComponentRef<Terminal>,
@@ -144,7 +146,7 @@ impl Surface {
         palette: impl Fn() -> Option<TerminalPalette> + 'static,
         send: impl Fn(Input) + 'static,
         layout: impl Fn(u16, u16) + 'static,
-    ) -> impl IntoElement + 'static {
+    ) -> View {
         let send = Rc::new(send);
         let observe = self.observe;
         let reply = send.clone();
